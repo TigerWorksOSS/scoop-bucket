@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   update:
-    if: github.repository == 'TigerWorksOSS/scoop-bucket' && github.ref == 'refs/heads/main'
+    if: github.repository == 'TigerWorksOSS/scoop-bucket' && github.ref == 'refs/heads/test/scoop-rollout'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -31,8 +31,8 @@ jobs:
           fi
 
           version=$(jq -r .version bucket/whychanged.json)
-          branch="automation/whychanged-$version"
-          if [[ -n $(gh pr list --head "$branch" --base main --json number --jq '.[].number') ]]; then
+          branch="test/rollout-update-$version"
+          if [[ -n $(gh pr list --head "$branch" --base test/scoop-rollout --json number --jq '.[].number') ]]; then
             echo "An update PR already exists for $version."
             exit 0
           fi
@@ -49,6 +49,6 @@ jobs:
             git diff --exit-code FETCH_HEAD -- bucket/whychanged.json
           fi
 
-          gh pr create --base main --head "$branch" \
+          gh pr create --base test/scoop-rollout --head "$branch" \
             --title "Update WhyChanged to $version" \
             --body "The Windows x64 ZIP matched the SHA-256 published with WhyChanged v$version. Please approve the workflow run when prompted and review the manifest before merging."

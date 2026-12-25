@@ -1,12 +1,12 @@
 {
-    "version": "0.2.0",
+    "version": "0.1.1",
     "description": "Explains what changed since your last successful development command.",
     "homepage": "https://github.com/TigerWorksOSS/whychanged",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/TigerWorksOSS/whychanged/releases/download/v0.2.0/whychanged-x86_64-pc-windows-msvc.zip",
-            "hash": "6b116038837b5c975dcead0648218e3c7d77e23aca248bb73614c21c87e50489",
+            "url": "https://github.com/TigerWorksOSS/whychanged/releases/download/v0.1.1/whychanged-x86_64-pc-windows-msvc.zip",
+            "hash": "88a4d01baac26301cd1b37b04a9c4db3c880c8e9ee78c6d53a3e0d74dded0261",
             "bin": "whychanged.exe"
         }
     },
