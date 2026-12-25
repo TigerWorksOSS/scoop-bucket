@@ -46,3 +46,25 @@ jobs:
       - name: Install Scoop and test WhyChanged
         shell: pwsh
         run: ./scripts/test-windows.ps1
+
+  production:
+    name: Production Scoop install
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:SCOOP = Join-Path $env:RUNNER_TEMP 'scoop-production'
+          Invoke-WebRequest https://get.scoop.sh -OutFile install-scoop.ps1
+          pwsh -NoProfile -ExecutionPolicy Bypass -File install-scoop.ps1 -RunAsAdmin
+          $shims = Join-Path $env:SCOOP 'shims'
+          $env:Path = "$shims;$env:Path"
+          scoop bucket add tigerworksoss https://github.com/TigerWorksOSS/scoop-bucket
+          scoop install tigerworksoss/whychanged
+          $expected = (Get-Content "$env:SCOOP/buckets/tigerworksoss/bucket/whychanged.json" -Raw | ConvertFrom-Json).version
+          $actual = pwsh -NoProfile -Command 'whychanged --version; exit $LASTEXITCODE'
+          if ($actual.Trim() -ne "whychanged $expected") { throw "Unexpected version: $actual" }
+          Write-Host "Installed from the production bucket: $actual"
+          scoop uninstall whychanged
+          if (Get-Command whychanged -ErrorAction SilentlyContinue) { throw 'Shim still present' }

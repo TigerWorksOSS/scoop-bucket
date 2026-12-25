@@ -31,6 +31,26 @@ def version_number(version):
     return tuple(map(int, version.split(".")))
 
 
+def previous_windows_release(current):
+    current_number = version_number(current)
+    previous = None
+    page = 1
+    while True:
+        releases = json.loads(fetch(f"{API}?per_page=100&page={page}"))
+        for release in releases:
+            tag = release["tag_name"]
+            if release["draft"] or release["prerelease"] or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+                continue
+            version = version_number(tag[1:])
+            assets = {asset["name"] for asset in release["assets"]}
+            if version < current_number and {ASSET, f"{ASSET}.sha256"} <= assets:
+                if previous is None or version > version_number(previous):
+                    previous = tag[1:]
+        if len(releases) < 100:
+            return previous
+        page += 1
+
+
 def verified_manifest(manifest, tag):
     endpoint = f"{API}/tags/v{tag}" if tag else f"{API}/latest"
     release = json.loads(fetch(endpoint))
@@ -67,12 +87,17 @@ def verified_manifest(manifest, tag):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["validate", "update", "historical"])
+    parser.add_argument("mode", choices=["validate", "update", "historical", "previous"])
     parser.add_argument("--version", type=str)
     parser.add_argument("--output", type=Path, default=MANIFEST)
     args = parser.parse_args()
     original = json.loads(MANIFEST.read_text(encoding="utf-8"))
     current = original["version"]
+    if args.mode == "previous":
+        previous = previous_windows_release(current)
+        if previous is not None:
+            print(previous)
+        return
     if args.mode == "historical":
         if not args.version or not version_number(args.version) < version_number(current):
             parser.error("historical mode requires an older stable --version")
