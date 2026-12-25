@@ -1,0 +1,54 @@
+name: Update stable WhyChanged
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: update-whychanged
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'TigerWorksOSS/scoop-bucket' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Verify release and propose update
+        shell: bash
+        run: |
+          python3 scripts/release.py update
+          if git diff --quiet -- bucket/whychanged.json; then
+            echo 'No newer stable release.'
+            exit 0
+          fi
+
+          version=$(jq -r .version bucket/whychanged.json)
+          branch="automation/whychanged-$version"
+          if [[ -n $(gh pr list --head "$branch" --base main --json number --jq '.[].number') ]]; then
+            echo "An update PR already exists for $version."
+            exit 0
+          fi
+
+          if [[ -z $(git ls-remote --heads origin "refs/heads/$branch") ]]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git switch -c "$branch"
+            git add bucket/whychanged.json
+            git commit -m "Update WhyChanged to $version"
+            git push origin "$branch"
+          else
+            git fetch origin "refs/heads/$branch"
+            git diff --exit-code FETCH_HEAD -- bucket/whychanged.json
+          fi
+
+          gh pr create --base main --head "$branch" \
+            --title "Update WhyChanged to $version" \
+            --body "The Windows x64 ZIP matched the SHA-256 published with WhyChanged v$version. Please approve the workflow run when prompted and review the manifest before merging."
