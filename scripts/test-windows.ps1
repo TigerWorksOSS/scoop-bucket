@@ -8,7 +8,8 @@ if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
 $root = Split-Path $PSScriptRoot -Parent
 $manifest = Join-Path $root 'bucket/whychanged.json'
 $current = (Get-Content $manifest -Raw | ConvertFrom-Json).version
-$previous = '0.1.1'
+$previous = python "$root/scripts/release.py" previous
+$start = $current
 $fixture = Join-Path $env:RUNNER_TEMP 'whychanged-bucket'
 $env:SCOOP = Join-Path $env:RUNNER_TEMP 'scoop-test'
 $project = Join-Path $env:RUNNER_TEMP 'whychanged-project'
@@ -36,13 +37,19 @@ function Assert-Version($version) {
 }
 
 New-Item -ItemType Directory -Path "$fixture/bucket", $project | Out-Null
-python "$root/scripts/release.py" historical --version $previous --output "$fixture/bucket/whychanged.json"
+if ($previous) {
+    python "$root/scripts/release.py" historical --version $previous --output "$fixture/bucket/whychanged.json"
+    $start = $previous
+} else {
+    Write-Host "Upgrade not applicable: no older published stable Windows x64 release can be upgraded to v$current. Testing install, uninstall, and reinstall with history."
+    Copy-Item $manifest "$fixture/bucket/whychanged.json"
+}
 git -C $fixture init -b main
 git -C $fixture add bucket
-git -C $fixture -c user.name=CI -c user.email=ci@example.invalid commit -m "Package v$previous"
+git -C $fixture -c user.name=CI -c user.email=ci@example.invalid commit -m "Package v$start"
 scoop bucket add tigerworksoss ([uri]$fixture).AbsoluteUri
 scoop install tigerworksoss/whychanged
-Assert-Version $previous
+Assert-Version $start
 
 Push-Location $project
 try {
@@ -53,20 +60,23 @@ try {
         throw 'Expected one successful recorded execution'
     }
 
-    Copy-Item $manifest "$fixture/bucket/whychanged.json" -Force
-    git -C $fixture add bucket
-    git -C $fixture -c user.name=CI -c user.email=ci@example.invalid commit -m "Package v$current"
-    scoop update
-    scoop update whychanged
-    Assert-Version $current
+    if ($previous) {
+        Write-Host "Testing the upgrade from v$previous to v$current."
+        Copy-Item $manifest "$fixture/bucket/whychanged.json" -Force
+        git -C $fixture add bucket
+        git -C $fixture -c user.name=CI -c user.email=ci@example.invalid commit -m "Package v$current"
+        scoop update
+        scoop update whychanged
+        Assert-Version $current
 
-    $afterUpgrade = @(whychanged timeline --json | ConvertFrom-Json)
-    if ($afterUpgrade.Count -ne 1 -or
-        $afterUpgrade[0].execution.execution.id -ne $history[0].execution.execution.id -or
-        $afterUpgrade[0].execution.execution.exit_code -ne 0) {
-        throw 'Recorded execution was lost during upgrade'
+        $afterUpgrade = @(whychanged timeline --json | ConvertFrom-Json)
+        if ($afterUpgrade.Count -ne 1 -or
+            $afterUpgrade[0].execution.execution.id -ne $history[0].execution.execution.id -or
+            $afterUpgrade[0].execution.execution.exit_code -ne 0) {
+            throw 'Recorded execution was lost during upgrade'
+        }
+        Write-Host 'Recorded execution survived upgrade.'
     }
-    Write-Host 'Recorded execution survived upgrade.'
 
     $database = Join-Path $env:APPDATA 'WhyChanged/whychanged.sqlite3'
     $beforeUninstall = (Get-FileHash $database).Hash
