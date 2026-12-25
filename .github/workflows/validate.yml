@@ -1,0 +1,48 @@
+name: Validate bucket
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    name: Manifest schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate against the official Scoop schema
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/ScoopInstaller/Scoop/fdd8f6a77e42e9650a53b0a6f033b92f263e6dc5/schema.json -o /tmp/scoop-schema.json
+          python3 -m pip install 'jsonschema==4.26.0'
+          python3 - /tmp/scoop-schema.json <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from jsonschema import FormatChecker, validate
+
+          validate(json.loads(Path('bucket/whychanged.json').read_text()),
+                   json.loads(Path(sys.argv[1]).read_text()),
+                   format_checker=FormatChecker())
+          print('Official Scoop schema passed')
+          PY
+      - name: Verify published Windows release assets
+        run: python3 scripts/release.py validate
+
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Scoop and test WhyChanged
+        shell: pwsh
+        run: ./scripts/test-windows.ps1
