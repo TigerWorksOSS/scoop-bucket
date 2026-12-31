@@ -50,15 +50,24 @@ git -C $fixture -c user.name=CI -c user.email=ci@example.invalid commit -m "Pack
 scoop bucket add tigerworksoss ([uri]$fixture).AbsoluteUri
 scoop install tigerworksoss/whychanged
 Assert-Version $start
+$env:WHICHANGED_DATA_DIR = Join-Path $env:RUNNER_TEMP 'whychanged-user-data'
+$env:WHICHANGED_KEY_BACKEND = 'file'
+New-Item -ItemType Directory -Force -Path $env:WHICHANGED_DATA_DIR | Out-Null
+$preferencesPath = Join-Path $env:WHICHANGED_DATA_DIR 'tui-preferences.json'
+$expectedPreferences = '{"language":"th","theme":"nord","beta_accepted":true}'
+Set-Content -LiteralPath $preferencesPath -Value $expectedPreferences -NoNewline
 
 Push-Location $project
 try {
     whychanged init
     whychanged run -- cmd.exe /d /c 'echo scoop-history'
+    whychanged update disable
     $history = @(whychanged timeline --json | ConvertFrom-Json)
     if ($history.Count -ne 1 -or $history[0].execution.execution.exit_code -ne 0) {
         throw 'Expected one successful recorded execution'
     }
+    $seededSnapshot = $history[0].execution.snapshot.state | ConvertTo-Json -Depth 100 -Compress
+    if (-not $seededSnapshot -or $seededSnapshot -eq 'null') { throw 'Expected a seeded snapshot' }
 
     if ($previous) {
         Write-Host "Testing the upgrade from v$previous to v$current."
@@ -75,10 +84,14 @@ try {
             $afterUpgrade[0].execution.execution.exit_code -ne 0) {
             throw 'Recorded execution was lost during upgrade'
         }
-        Write-Host 'Recorded execution survived upgrade.'
+        $upgradedSnapshot = $afterUpgrade[0].execution.snapshot.state | ConvertTo-Json -Depth 100 -Compress
+        if ($upgradedSnapshot -ne $seededSnapshot) { throw 'Snapshot changed during upgrade' }
+        if ((Get-Content -LiteralPath $preferencesPath -Raw).Trim() -ne $expectedPreferences) { throw 'TUI preferences changed during upgrade' }
+        if ((whychanged update status) -notmatch 'disabled') { throw 'Disabled update preference changed during upgrade' }
+        Write-Host 'History, snapshot, preferences, and update setting survived upgrade.'
     }
 
-    $database = Join-Path $env:APPDATA 'WhyChanged/whychanged.sqlite3'
+    $database = Join-Path $env:WHICHANGED_DATA_DIR 'whychanged.sqlite3'
     $beforeUninstall = (Get-FileHash $database).Hash
     scoop uninstall whychanged
     pwsh -NoProfile -Command '
@@ -96,8 +109,12 @@ try {
         $afterReinstall[0].execution.execution.exit_code -ne 0) {
         throw 'Recorded execution was lost during uninstall and reinstall'
     }
+    $reinstalledSnapshot = $afterReinstall[0].execution.snapshot.state | ConvertTo-Json -Depth 100 -Compress
+    if ($reinstalledSnapshot -ne $seededSnapshot) { throw 'Snapshot changed during uninstall and reinstall' }
+    if ((Get-Content -LiteralPath $preferencesPath -Raw).Trim() -ne $expectedPreferences) { throw 'TUI preferences changed during uninstall and reinstall' }
+    if ((whychanged update status) -notmatch 'disabled') { throw 'Disabled update preference changed during uninstall and reinstall' }
     scoop uninstall whychanged
-    Write-Host 'Recorded execution survived uninstall and a fresh install.'
+    Write-Host 'History, snapshot, preferences, and update setting survived uninstall and fresh install.'
 } finally {
     Pop-Location
 }
